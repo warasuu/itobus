@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<link rel="apple-touch-icon" href="https://warasuu.github.io/maruwitobus/いとバスアプリアイコン.png?v=2">
+  
+  <!-- アプリのように全画面表示するための設定を追加 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#f4f7f6">
+
+<title>コミュニティバス時刻表アプリ</title>
+<style>
+  /* 全体のデザイン設定 */
+  body {
+    font-family: 'Helvetica Neue', Arial, sans-serif;
+    background-color: #f4f7f6;
+    margin: 0;
+    padding: 16px;
+    color: #333;
+  }
+  h1 {
+    font-size: 1.3rem;
+    text-align: center;
+    color: #2c3e50;
+    margin-bottom: 20px;
+  }
+
+  /* 検索パネル（絞り込み機能）のデザイン */
+  .search-panel {
+    background: #fff;
+    padding: 16px;
+    border-radius: 8px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    margin-bottom: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .input-group {
+    display: flex;
+    flex-direction: column;
+  }
+  label {
+    font-size: 0.9rem;
+    font-weight: bold;
+    color: #555;
+    margin-bottom: 6px;
+  }
+  select, input[type="time"] {
+    padding: 12px;
+    font-size: 1rem;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background-color: #fafafa;
+    outline: none;
+    -webkit-appearance: none;
+    font-family: inherit;
+  }
+  select:focus, input[type="time"]:focus {
+    border-color: #007aff;
+    background-color: #fff;
+  }
+  button {
+    padding: 12px;
+    font-size: 1rem;
+    font-weight: bold;
+    color: #007aff;
+    background-color: transparent;
+    border: 1px solid #007aff;
+    border-radius: 6px;
+    cursor: pointer;
+    margin-top: 4px;
+  }
+  button:hover {
+    background-color: #f0f8ff;
+  }
+
+  /* 表を横スクロール可能にする枠 */
+  .table-container {
+    overflow-x: auto;
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 500px;
+  }
+  th, td {
+    padding: 14px 12px;
+    text-align: center;
+    border-bottom: 1px solid #eeeeee;
+    font-size: 1.05rem; 
+  }
+  th {
+    background-color: #007aff;
+    color: white;
+    white-space: nowrap;
+  }
+  td:first-child {
+    text-align: left;
+    font-weight: bold;
+    background-color: #fcfcfc;
+    position: sticky;
+    left: 0;
+    border-right: 2px solid #e0e0e0;
+  }
+  tr:hover td {
+    background-color: #f1f8ff;
+  }
+</style>
+</head>
+<body>
+
+<h1>コミュニティバス時刻表</h1>
+
+<div class="search-panel">
+  <div class="input-group">
+    <label for="day-type">曜日</label>
+    <select id="day-type">
+      <option value="weekday">平日</option>
+      <option value="weekend">土日祝日</option>
+    </select>
+  </div>
+  <div class="input-group">
+    <label for="start-stop">乗るバス停</label>
+    <select id="start-stop">
+      <option value="">-- 選択してください --</option>
+    </select>
+  </div>
+  <div class="input-group">
+    <label for="end-stop">降りるバス停</label>
+    <select id="end-stop">
+      <option value="">-- 選択してください --</option>
+    </select>
+  </div>
+  <div class="input-group">
+    <label for="search-type">検索条件</label>
+    <select id="search-type">
+      <option value="departure">出発時刻</option>
+      <option value="arrival">到着時刻</option>
+    </select>
+  </div>
+  <div class="input-group">
+    <label for="search-time" id="search-time-label">出発時刻</label>
+    <input type="time" id="search-time">
+  </div>
+  <button id="search-btn" type="button">この条件で検索</button>
+  <button id="reset-btn" type="button" style="border-color: #ccc; color: #555; margin-top: 8px;">条件をリセット</button>
+</div>
+
+<div class="table-container" id="result-container" style="display: none;">
+  <h2 id="result-title" style="font-size: 1.1rem; color: #007aff; text-align: center; margin-top: 10px; margin-bottom: 10px;"></h2>
+  <table>
+    <thead id="result-head">
+    </thead>
+    <tbody id="result-body">
+    </tbody>
+  </table>
+  <div id="no-result-msg" style="display: none; padding: 20px; text-align: center; color: #d9534f; font-weight: bold;">
+    指定した時間以降のバスは本日はもうありません。
+  </div>
+</div>
+
+<script>
+  function timeToMinutes(timeStr) {
+    if (!timeStr || timeStr === "-") return 0;
+    const [hours, minutes] = timeStr.split(':').map(Number);
+    return hours * 60 + minutes;
+  }
+
+  // 路線ごとのデータ定義 (いただいた本物のデータに完全差し替え)
+  const routeDefinitions = [
+    {
+      shortName: "野北",
+      stops: ["前原駅北口", "商工会前", "夫婦橋", "イオン糸島店", "初", "交流プラザ志摩館北口", "井田原"],
+      weekdayDown: [
+        ["9:00", "10:30", "11:35", "13:05", "14:35", "16:05"],
+        ["9:02", "10:32", "11:37", "13:07", "14:37", "16:07"],
+        ["9:07", "10:37", "11:42", "13:12", "14:42", "16:12"],
+        ["9:09", "10:39", "11:44", "13:14", "14:44", "16:14"],
+        ["9:11", "10:41", "11:46", "13:16", "14:46", "16:16"],
+        ["9:12", "10:42", "11:47", "13:17", "14:47", "16:17"],
+        ["9:13", "10:43", "11:48", "13:18", "14:48", "16:18"]
+      ],
+      weekdayUp: [
+        ["11:00", "12:30", "13:30", "15:00", "16:30", "18:00"],
+        ["10:57", "12:27", "13:27", "14:57", "16:27", "17:57"],
+        ["10:52", "12:22", "13:22", "14:52", "16:22", "17:52"],
+        ["10:51", "12:21", "13:21", "14:51", "16:21", "17:51"],
+        ["10:48", "12:18", "13:18", "14:48", "16:18", "17:48"],
+        ["10:47", "12:17", "13:17", "14:47", "16:17", "17:47"],
+        ["10:46", "12:16", "13:16", "14:46", "16:16", "17:46"]
+      ],
+      weekendDown: [
+        ["9:05", "10:25", "11:35", "13:05", "14:35", "15:55"],
+        ["9:07", "10:27", "11:37", "13:07", "14:37", "15:57"],
+        ["9:12", "10:32", "11:42", "13:12", "14:42", "16:02"],
+        ["9:14", "10:34", "11:44", "13:14", "14:44", "16:04"],
+        ["9:16", "10:36", "11:46", "13:16", "14:46", "16:06"],
+        ["9:17", "10:37", "11:47", "13:17", "14:47", "16:07"],
+        ["9:18", "10:38", "11:48", "13:18", "14:48", "16:08"]
+      ],
+      weekendUp: [
+        ["11:00", "12:30", "13:30", "15:00", "16:30", "18:00"],
+        ["10:57", "12:27", "13:27", "14:57", "16:27", "17:57"],
+        ["10:52", "12:22", "13:22", "14:52", "16:22", "17:52"],
+        ["10:51", "12:21", "13:21", "14:51", "16:21", "17:51"],
+        ["10:48", "12:18", "13:18", "14:48", "16:18", "17:48"],
+        ["10:47", "12:17", "13:17", "14:47", "16:17", "17:47"],
+        ["10:46", "12:16", "13:16", "14:46", "16:16", "17:46"]
+      ]
+    },
+    {
+      shortName: "船越",
+      stops: ["前原駅北口", "商工会前", "初"],
+      weekdayDown: [
+        ["7:45", "9:35", "11:05", "13:20", "14:50", "16:35", "17:55", "19:25"],
+        ["7:47", "9:37", "11:07", "13:22", "14:52", "16:37", "17:57", "19:27"],
+        ["8:02", "9:52", "11:22", "13:37", "15:07", "16:52", "18:12", "19:42"]
+      ],
+      weekdayUp: [
+        ["7:32", "9:07", "10:52", "12:22", "14:37", "16:07", "17:52", "19:12"],
+        ["7:29", "9:04", "10:49", "12:19", "14:34", "16:04", "17:49", "19:09"],
+        ["7:14", "8:49", "10:34", "12:04", "14:19", "15:49", "17:34", "18:54"]
+      ],
+      weekendDown: [
+        ["7:45", "9:35", "11:05", "13:20", "14:50", "16:35", "18:00"],
+        ["7:47", "9:37", "11:07", "13:22", "14:52", "16:37", "18:02"],
+        ["8:02", "9:52", "11:22", "13:37", "15:07", "16:52", "18:17"]
+      ],
+      weekendUp: [
+        ["7:32", "9:07", "10:52", "12:22", "14:37", "16:07", "17:52"],
+        ["7:29", "9:04", "10:49", "12:19", "14:34", "16:04", "17:49"],
+        ["7:14", "8:49", "10:34", "12:04", "14:19", "15:49", "17:34"]
+      ]
+    },
+    {
+      shortName: "いと",
+      stops: ["前原（いと・しま号）", "商工会前", "夫婦橋", "志摩中央公園前", "井田原"],
+      weekdayDown: [
+        ["8:41", "9:31", "10:11", "11:11", "12:11", "13:11", "14:11", "15:11", "16:11", "17:11", "17:54", "18:24", "18:54", "19:12", "19:22", "19:52", "20:11", "20:41", "21:30", "22:30", "23:30"],
+        ["8:42", "9:32", "10:12", "11:12", "12:12", "13:12", "14:12", "15:12", "16:12", "17:12", "17:56", "18:26", "18:55", "19:14", "19:24", "19:54", "20:12", "20:42", "21:31", "22:31", "23:31"],
+        ["8:49", "9:39", "10:19", "11:19", "12:19", "13:19", "14:19", "15:19", "16:19", "17:19", "18:03", "18:33", "19:02", "19:21", "19:31", "20:01", "20:19", "20:49", "21:38", "22:38", "23:38"],
+        ["8:51", "9:41", "10:21", "11:21", "12:21", "13:21", "14:21", "15:21", "16:21", "17:21", "18:05", "18:35", "19:04", "19:23", "19:33", "20:03", "20:21", "20:51", "21:40", "22:40", "23:40"],
+        ["8:52", "9:42", "10:22", "11:22", "12:22", "13:22", "14:22", "15:22", "16:22", "17:22", "18:06", "18:36", "19:05", "19:24", "19:34", "20:04", "20:22", "20:52", "21:41", "22:41", "23:41"]
+      ],
+      weekdayUp: [
+        ["6:05", "6:30", "6:50", "7:10", "7:20", "7:30", "7:40", "8:00", "8:15", "8:30", "9:00", "9:20", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "15:40", "16:10", "16:40", "17:10", "17:40", "18:00", "19:35", "20:35", "21:35"],
+        ["6:03", "6:28", "6:48", "7:08", "7:18", "7:28", "7:38", "7:58", "8:13", "8:28", "8:58", "9:18", "9:58", "10:58", "11:58", "12:58", "13:58", "14:58", "15:38", "16:08", "16:38", "17:08", "17:38", "17:58", "19:33", "20:33", "21:33"],
+        ["5:56", "6:21", "6:41", "7:01", "7:11", "7:21", "7:31", "7:51", "8:06", "8:21", "8:51", "9:11", "9:51", "10:51", "11:51", "12:51", "13:51", "14:51", "15:31", "16:01", "16:31", "17:01", "17:31", "17:51", "19:26", "20:26", "21:26"],
+        ["5:54", "6:19", "6:39", "6:59", "7:09", "7:19", "7:29", "7:49", "8:04", "8:19", "8:49", "9:09", "9:49", "10:49", "11:49", "12:49", "13:49", "14:49", "15:29", "15:59", "16:29", "16:59", "17:29", "17:49", "19:24", "20:24", "21:24"],
+        ["5:53", "6:18", "6:38", "6:58", "7:08", "7:18", "7:28", "7:48", "8:03", "8:18", "8:48", "9:08", "9:48", "10:48", "11:48", "12:48", "13:48", "14:48", "15:28", "15:58", "16:28", "16:58", "17:28", "17:48", "19:23", "20:23", "21:23"]
+      ],
+      weekendDown: [
+        ["8:41", "11:11", "13:11", "14:11", "15:11", "16:11", "17:11", "18:11", "19:11", "20:11", "20:55", "21:55", "22:55"],
+        ["8:42", "11:12", "13:12", "14:12", "15:12", "16:12", "17:12", "18:12", "19:12", "20:12", "20:56", "21:56", "22:56"],
+        ["8:49", "11:19", "13:19", "14:19", "15:19", "16:19", "17:19", "18:19", "19:19", "20:19", "21:03", "22:03", "23:03"],
+        ["8:51", "11:21", "13:21", "14:21", "15:21", "16:21", "17:21", "18:21", "19:21", "20:21", "21:05", "22:05", "23:05"],
+        ["8:52", "11:22", "13:22", "14:22", "15:22", "16:22", "17:22", "18:22", "19:22", "20:22", "21:06", "22:06", "23:06"]
+      ],
+      weekendUp: [
+        ["6:05", "6:30", "7:00", "7:45", "8:00", "8:45", "9:00", "10:00", "11:00", "12:00", "13:00", "16:00", "17:00", "20:00", "21:00"],
+        ["6:03", "6:28", "6:58", "7:43", "7:58", "8:43", "8:58", "9:58", "10:58", "11:58", "12:58", "15:58", "16:58", "19:58", "20:58"],
+        ["5:56", "6:21", "6:51", "7:36", "7:51", "8:36", "8:51", "9:51", "10:51", "11:51", "12:51", "15:51", "16:51", "19:51", "20:51"],
+        ["5:54", "6:19", "6:49", "7:34", "7:49", "8:34", "8:49", "9:49", "10:49", "11:49", "12:49", "15:49", "16:49", "19:49", "20:49"],
+        ["5:53", "6:18", "6:48", "7:33", "7:48", "8:33", "8:48", "9:48", "10:48", "11:48", "12:48", "15:48", "16:48", "19:48", "20:48"]
+      ]
+    }
+  ];
+
+  function generateTrips(routeName, stops, timesArray, day) {
+    if (!timesArray || timesArray.length === 0) return [];
+    const numTrips = timesArray[0].length;
+    const trips = [];
+    for (let tripIdx = 0; tripIdx < numTrips; tripIdx++) {
+      const schedule = [];
+      for (let stopIdx = 0; stopIdx < stops.length; stopIdx++) {
+        const timeStr = timesArray[stopIdx][tripIdx];
+        if (timeStr && timeStr !== "-") {
+          schedule.push({
+            stop: stops[stopIdx],
+            time: timeStr,
+            timeMin: timeToMinutes(timeStr)
+          });
+        }
+      }
+      schedule.sort((a, b) => a.timeMin - b.timeMin);
+      trips.push({ route: routeName, day: day, schedule: schedule });
+    }
+    return trips;
+  }
+
+  let allTrips = [];
+  
+  const displayStopsOrder = [
+    "前原駅北口", "前原（いと・しま号）", "商工会前", "夫婦橋", "イオン糸島店", "志摩中央公園前", "初", "交流プラザ志摩館北口", "井田原"
+  ];
+
+  routeDefinitions.forEach(route => {
+    // 平日のデータを読み込み
+    if (route.weekdayDown) {
+      allTrips = allTrips.concat(generateTrips(route.shortName, route.stops, route.weekdayDown, "weekday"));
+    }
+    if (route.weekdayUp) {
+      allTrips = allTrips.concat(generateTrips(route.shortName, route.stops, route.weekdayUp, "weekday"));
+    }
+    // 土日祝日のデータを読み込み
+    if (route.weekendDown) {
+      allTrips = allTrips.concat(generateTrips(route.shortName, route.stops, route.weekendDown, "weekend"));
+    }
+    if (route.weekendUp) {
+      allTrips = allTrips.concat(generateTrips(route.shortName, route.stops, route.weekendUp, "weekend"));
+    }
+  });
+
+  const startSelect = document.getElementById('start-stop');
+  const endSelect = document.getElementById('end-stop');
+  const searchTimeInput = document.getElementById('search-time');
+  const searchTypeSelect = document.getElementById('search-type');
+  const searchTimeLabel = document.getElementById('search-time-label');
+  const searchBtn = document.getElementById('search-btn');
+  const resetBtn = document.getElementById('reset-btn');
+  const resultContainer = document.getElementById('result-container');
+  const resultTitle = document.getElementById('result-title');
+  const resultHead = document.getElementById('result-head');
+  const resultBody = document.getElementById('result-body');
+  const noResultMsg = document.getElementById('no-result-msg');
+  const dayTypeSelect = document.getElementById('day-type');
+
+  function init() {
+    displayStopsOrder.forEach(stopName => {
+      const startOption = document.createElement('option');
+      startOption.value = stopName;
+      startOption.textContent = stopName;
+      startSelect.appendChild(startOption);
+
+      const endOption = document.createElement('option');
+      endOption.value = stopName;
+      endOption.textContent = stopName;
+      endSelect.appendChild(endOption);
+    });
+
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    searchTimeInput.value = `${hh}:${mm}`;
+    
+    if (now.getDay() === 0 || now.getDay() === 6) {
+      dayTypeSelect.value = "weekend";
+    }
+
+    searchTypeSelect.addEventListener('change', () => {
+      if (searchTypeSelect.value === 'departure') {
+        searchTimeLabel.textContent = '出発時刻';
+      } else {
+        searchTimeLabel.textContent = '到着時刻';
+      }
+    });
+  }
+
+  function searchBuses() {
+    const startStopName = startSelect.value;
+    const endStopName = endSelect.value;
+    const searchTimeStr = searchTimeInput.value;
+    const dayType = dayTypeSelect.value;
+
+    if (!startStopName || !endStopName) {
+      alert("乗るバス停と降りるバス停を選択してください。");
+      return;
+    }
+    if (startStopName === endStopName) {
+      alert("乗車と降車に違うバス停を選んでください。");
+      return;
+    }
+    if (!searchTimeStr) {
+      alert("時刻を入力してください。");
+      return;
+    }
+
+    const searchMinutes = timeToMinutes(searchTimeStr);
+    const searchType = searchTypeSelect.value;
+    let validTrips = [];
+
+    allTrips.forEach(trip => {
+      if (trip.day !== dayType) return; 
+      
+      const startIndex = trip.schedule.findIndex(s => s.stop === startStopName);
+      const endIndex = trip.schedule.findIndex(s => s.stop === endStopName);
+      
+      if (startIndex !== -1 && endIndex !== -1 && startIndex < endIndex) {
+        const startTimeMin = trip.schedule[startIndex].timeMin;
+        const endTimeMin = trip.schedule[endIndex].timeMin;
+
+        if (searchType === 'departure') {
+          if (startTimeMin >= searchMinutes) {
+            validTrips.push({
+              route: trip.route,
+              startTimeStr: trip.schedule[startIndex].time,
+              startTimeMin: startTimeMin,
+              endTimeStr: trip.schedule[endIndex].time,
+              endTimeMin: endTimeMin
+            });
+          }
+        } else {
+          if (endTimeMin <= searchMinutes) {
+            validTrips.push({
+              route: trip.route,
+              startTimeStr: trip.schedule[startIndex].time,
+              startTimeMin: startTimeMin,
+              endTimeStr: trip.schedule[endIndex].time,
+              endTimeMin: endTimeMin
+            });
+          }
+        }
+      }
+    });
+
+    if (searchType === 'departure') {
+      validTrips.sort((a, b) => a.startTimeMin - b.startTimeMin);
+    } else {
+      validTrips.sort((a, b) => b.endTimeMin - a.endTimeMin);
+    }
+    
+    let topTrips = validTrips.slice(0, 3);
+
+    const dayText = (dayType === "weekday") ? "平日" : "土日祝日";
+    resultTitle.textContent = `【${dayText}】の検索結果`;
+    resultContainer.style.display = 'block';
+
+    if (topTrips.length === 0) {
+      resultHead.innerHTML = '';
+      resultBody.innerHTML = '';
+      noResultMsg.textContent = searchType === 'departure' ? '指定した時間以降のバスは本日はもうありません。' : '指定した時間以前に到着するバスは本日はありません。';
+      noResultMsg.style.display = 'block';
+    } else {
+      noResultMsg.style.display = 'none';
+
+      let headHtml = '<tr><th>停留所</th>';
+      for (let i = 0; i < topTrips.length; i++) {
+        const headerText = searchType === 'departure' ? `${i + 1}本目` : `${i + 1}番目に近い便`;
+        headHtml += `<th>${headerText}</th>`;
+      }
+      headHtml += '</tr>';
+      resultHead.innerHTML = headHtml;
+
+      let routeHtml = '<tr><td>路線</td>';
+      topTrips.forEach(trip => {
+        let bgColor = "#007aff"; 
+        if(trip.route === "船越") bgColor = "#2ecc71"; 
+        if(trip.route === "いと") bgColor = "#e67e22"; 
+        routeHtml += `<td><span style="background-color: ${bgColor}; color: white; padding: 4px 8px; border-radius: 4px; font-size: 0.85em; font-weight: bold; display: inline-block;">${trip.route}</span></td>`;
+      });
+      routeHtml += '</tr>';
+
+      let startHtml = `<tr><td>${startStopName}<br><span style="font-size: 0.8em; color: #e74c3c;">(乗車)</span></td>`;
+      topTrips.forEach(trip => {
+        startHtml += `<td><strong>${trip.startTimeStr}</strong></td>`;
+      });
+      startHtml += '</tr>';
+
+      let endHtml = `<tr><td>${endStopName}<br><span style="font-size: 0.8em; color: #3498db;">(降車)</span></td>`;
+      topTrips.forEach(trip => {
+        endHtml += `<td>${trip.endTimeStr}</td>`;
+      });
+      endHtml += '</tr>';
+
+      resultBody.innerHTML = routeHtml + startHtml + endHtml;
+    }
+  }
+
+  function updateEndSelect() {
+    const startName = startSelect.value;
+    const reachableStops = new Set();
+    
+    if (startName) {
+      allTrips.forEach(trip => {
+        const startIndex = trip.schedule.findIndex(s => s.stop === startName);
+        if (startIndex !== -1) {
+          for (let i = startIndex + 1; i < trip.schedule.length; i++) {
+            reachableStops.add(trip.schedule[i].stop);
+          }
+        }
+      });
+    }
+
+    Array.from(endSelect.options).forEach(option => {
+      if (option.value === "") return;
+      if (!startName) {
+        option.disabled = false;
+      } else {
+        if (reachableStops.has(option.value)) {
+          option.disabled = false;
+        } else {
+          option.disabled = true;
+        }
+      }
+    });
+    
+    if (startName && endSelect.value && !reachableStops.has(endSelect.value)) {
+      endSelect.value = "";
+    }
+  }
+
+  startSelect.addEventListener('change', updateEndSelect);
+  searchBtn.addEventListener('click', searchBuses);
+
+  resetBtn.addEventListener('click', () => {
+    dayTypeSelect.value = "weekday";
+    startSelect.value = "";
+    endSelect.value = "";
+    searchTypeSelect.value = "departure";
+    searchTimeLabel.textContent = "出発時刻";
+    updateEndSelect();
+    resultContainer.style.display = 'none';
+    
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    searchTimeInput.value = `${hh}:${mm}`;
+    
+    if (now.getDay() === 0 || now.getDay() === 6) {
+      dayTypeSelect.value = "weekend";
+    }
+  });
+
+  init();
+
+</script>
+
+</body>
+</html>
